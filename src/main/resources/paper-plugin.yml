@@ -1,0 +1,6 @@
+name: SequenceGuard
+main: io.github.hebei77.sequenceguard.SequenceGuard
+version: ${version}
+api-version: '26.3'
+description: Reseeds loot sequences and enchanting seeds from SecureRandom.
+authors: [HEBEI77]

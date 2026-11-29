@@ -1,0 +1,82 @@
+name: Server smoke test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    paths:
+      - "src/**"
+      - ".github/workflows/smoke.yml"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - run: gradle jar
+
+      - name: Download latest Paper 26.3
+        run: |
+          BUILD=$(curl -s -H "User-Agent: sequenceguard-ci" \
+            https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/latest)
+          URL=$(echo "$BUILD" | jq -r '.downloads["server:default"].url')
+          SHA=$(echo "$BUILD" | jq -r '.downloads["server:default"].checksums.sha256')
+          curl -sL -H "User-Agent: sequenceguard-ci" -o paper.jar "$URL"
+          echo "$SHA  paper.jar" | sha256sum -c -
+
+      - name: Run server with the plugin, headless
+        run: |
+          mkdir -p run/plugins
+          cp build/libs/SequenceGuard-*.jar run/plugins/
+          cd run
+          echo "eula=true" > eula.txt
+          # Minimal server.properties: offline world, random port
+          cat > server.properties <<EOF
+          level-type=minecraft:flat
+          generate-structures=false
+          online-mode=false
+          server-port=25717
+          view-distance=4
+          simulation-distance=4
+          motd=SequenceGuard smoke test
+          EOF
+          # First boot in offline mode, then send commands via stdin:
+          # - stop after the world generates and plugins enable
+          timeout 300 java -jar ../paper.jar --nogui --port 25717 2>&1 | tee server.log &
+          SERVER_PID=$!
+          # Wait for "Done" then probe the plugin and stop
+          for i in $(seq 1 120); do
+            if grep -q 'Done (' server.log; then break; fi
+            sleep 5
+          done
+          kill $SERVER_PID 2>/dev/null
+          sleep 10
+          tail -n 80 server.log
+        env:
+          # headless: no graphical anything on the runner
+          DISPLAY: ""
+
+      - name: Check plugin loaded and events fired
+        run: |
+          cd run
+          fail() { echo "SMOKE FAIL: $1"; exit 1; }
+          grep -q 'SequenceGuard' server.log || fail "plugin not mentioned in log"
+          ! grep -qi 'Error occurred while enabling SequenceGuard' server.log || fail "plugin enable error"
+          [ -f plugins/SequenceGuard/config.yml ] || fail "default config not created"
+          # The global reseed logs one line per reset: first at tick 1
+          # after load, then every interval. Without this check a
+          # broken reset path stays invisible (the old silent-command
+          # failure passed a green build).
+          grep -q 'global sequence reset done' server.log || fail "global reseed never ran"
+          echo "SMOKE PASS"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-log
+          path: run/server.log

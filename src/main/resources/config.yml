@@ -1,0 +1,15 @@
+enchant:
+  enabled: true
+  reseed-on-prepare: true
+  reseed-on-close: true
+loot:
+  enabled: true
+  reseed-on-dispense: true
+  # Reroll generated chest loot when it is generated, closing the
+  # prediction window for bastion/end city/dungeon chests entirely.
+  reroll-generated: true
+  # Reset every random sequence in the world (all 1,447 vanilla loot
+  # tables are named sequences: fishing, bartering, mob drops, chests,
+  # vaults) with a fresh salt. Bounds how long any recovered loot
+  # stream state can predict future rolls. 0 disables.
+  global-reseed-interval-seconds: 60
